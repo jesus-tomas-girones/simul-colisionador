@@ -1,14 +1,354 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hello World</title>
-  <link href='/style.css' rel='stylesheet'>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Collider Bias Simulation</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #f0f2f5;
+            color: #333;
+            margin: 0;
+            padding: 20px;
+        }
+        .container {
+            display: grid;
+            grid-template-areas:
+                "header"
+                "controls"
+                "chart"
+                "stats";
+            gap: 20px;
+            width: 100%;
+            max-width: 1200px;
+        }
+        .header {
+            grid-area: header;
+            text-align: center;
+        }
+        .header h1 {
+            margin: 0;
+            font-size: 2.5em;
+            color: #1a73e8;
+        }
+        .header button {
+            background-color: #1a73e8;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 1em;
+            margin-top: 10px;
+        }
+        .controls {
+            grid-area: controls;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 20px;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .control-group {
+            display: flex;
+            flex-direction: column;
+        }
+        .control-group label {
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+        .control-group input[type="range"], .control-group input[type="text"] {
+            width: 100%;
+        }
+        .chart-container {
+            grid-area: chart;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .stats {
+            grid-area: stats;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+        .stats-group {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .stats-group h3 {
+            margin-top: 0;
+            color: #1a73e8;
+        }
+        .stats-group p {
+            margin: 5px 0;
+        }
+    </style>
 </head>
 <body>
-  <h1>Hello, world!</h1>
-  <button onclick="console.log('hello');">Press me</button>
-  <script defer type="text/javascript" src="/main.js"></script>
+    <div class="container">
+        <div class="header">
+            <h1>Collider Bias Simulation</h1>
+            <button id="regenerate">Regenerate Sample</button>
+        </div>
+        <div class="controls">
+            <div class="control-group">
+                <label for="correlation">Correlation: <span id="correlation-value">0</span></label>
+                <input type="range" id="correlation" min="-1" max="1" step="0.1" value="0">
+            </div>
+            <div class="control-group">
+                <label for="elite-cutoff">Elite Cutoff Percentile: <span id="elite-cutoff-value">90</span>%</label>
+                <input type="range" id="elite-cutoff" min="0" max="100" step="1" value="90">
+            </div>
+            <div class="control-group">
+                <label for="x-axis-label">X-Axis Label</label>
+                <input type="text" id="x-axis-label" value="Variable X">
+            </div>
+            <div class="control-group">
+                <label for="y-axis-label">Y-Axis Label</label>
+                <input type="text" id="y-axis-label" value="Variable Y">
+            </div>
+            <div class="control-group">
+                <label for="full-sample-label">Full Sample Label</label>
+                <input type="text" id="full-sample-label" value="Full Sample">
+            </div>
+            <div class="control-group">
+                <label for="elite-sample-label">Elite Sample Label</label>
+                <input type="text" id="elite-sample-label" value="Elite Subgroup">
+            </div>
+        </div>
+        <div class="chart-container">
+            <canvas id="scatter-plot"></canvas>
+        </div>
+        <div class="stats">
+            <div class="stats-group" id="full-sample-stats">
+                <h3 id="full-sample-stats-title">Full Sample Stats</h3>
+            </div>
+            <div class="stats-group" id="elite-sample-stats">
+                <h3 id="elite-sample-stats-title">Elite Subgroup Stats</h3>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const ctx = document.getElementById('scatter-plot').getContext('2d');
+            let chart;
+            let fullSampleData;
+            let fullSampleStats, eliteSampleStats;
+
+            const regenerateBtn = document.getElementById('regenerate');
+            const correlationSlider = document.getElementById('correlation');
+            const eliteCutoffSlider = document.getElementById('elite-cutoff');
+            const xAxisLabelInput = document.getElementById('x-axis-label');
+            const yAxisLabelInput = document.getElementById('y-axis-label');
+            const fullSampleLabelInput = document.getElementById('full-sample-label');
+            const eliteSampleLabelInput = document.getElementById('elite-sample-label');
+
+            const correlationValueSpan = document.getElementById('correlation-value');
+            const eliteCutoffValueSpan = document.getElementById('elite-cutoff-value');
+
+            function generateBivariateNormalData(n, correlation) {
+                const data = [];
+                for (let i = 0; i < n; i++) {
+                    const u1 = Math.random();
+                    const u2 = Math.random();
+                    const z1 = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+                    const z2 = Math.sqrt(-2 * Math.log(u1)) * Math.sin(2 * Math.PI * u2);
+
+                    const x = z1;
+                    const y = correlation * z1 + Math.sqrt(1 - correlation * correlation) * z2;
+                    data.push({ x, y });
+                }
+                return data;
+            }
+
+            function getStats(data) {
+                if (data.length === 0) {
+                    return { meanX: 0, meanY: 0, stdDevX: 0, stdDevY: 0, correlation: NaN, minX: 0, minY: 0, maxX: 0, maxY: 0 };
+                }
+                const n = data.length;
+                const sumX = data.reduce((acc, p) => acc + p.x, 0);
+                const sumY = data.reduce((acc, p) => acc + p.y, 0);
+                const meanX = sumX / n;
+                const meanY = sumY / n;
+
+                const stdDevX = Math.sqrt(data.reduce((acc, p) => acc + (p.x - meanX) ** 2, 0) / n);
+                const stdDevY = Math.sqrt(data.reduce((acc, p) => acc + (p.y - meanY) ** 2, 0) / n);
+
+                const minX = Math.min(...data.map(p => p.x));
+                const minY = Math.min(...data.map(p => p.y));
+                const maxX = Math.max(...data.map(p => p.x));
+                const maxY = Math.max(...data.map(p => p.y));
+
+                if (stdDevX === 0 || stdDevY === 0) {
+                     return { meanX, meanY, stdDevX, stdDevY, correlation: NaN, minX, minY, maxX, maxY };
+                }
+
+                const covariance = data.reduce((acc, p) => acc + (p.x - meanX) * (p.y - meanY), 0) / n;
+                const correlation = covariance / (stdDevX * stdDevY);
+
+                return { meanX, meanY, stdDevX, stdDevY, correlation, minX, minY, maxX, maxY };
+            }
+
+            const regressionLinePlugin = {
+                id: 'regressionLine',
+                afterDraw: (chart) => {
+                    const ctx = chart.ctx;
+
+                    const drawLine = (stats, color) => {
+                        if (!stats || isNaN(stats.correlation)) return;
+
+                        const { meanX, meanY, stdDevX, stdDevY, correlation } = stats;
+                        const b = correlation * (stdDevY / stdDevX);
+                        const a = meanY - b * meanX;
+
+                        const xScale = chart.scales.x;
+                        const yScale = chart.scales.y;
+                        const xMin = xScale.min;
+                        const xMax = xScale.max;
+
+                        ctx.save();
+                        ctx.beginPath();
+                        ctx.moveTo(xScale.getPixelForValue(xMin), yScale.getPixelForValue(a + b * xMin));
+                        ctx.lineTo(xScale.getPixelForValue(xMax), yScale.getPixelForValue(a + b * xMax));
+                        ctx.lineWidth = 2;
+                        ctx.strokeStyle = color;
+                        ctx.stroke();
+                        ctx.restore();
+                    };
+
+                    drawLine(fullSampleStats, 'grey');
+                    drawLine(eliteSampleStats, 'blue');
+                }
+            };
+
+            Chart.register(regressionLinePlugin);
+
+            function update() {
+                const correlation = parseFloat(correlationSlider.value);
+                const eliteCutoffPercentile = parseFloat(eliteCutoffSlider.value);
+                correlationValueSpan.textContent = correlation.toFixed(1);
+                eliteCutoffValueSpan.textContent = eliteCutoffPercentile.toFixed(0);
+
+                if (!fullSampleData) {
+                    fullSampleData = generateBivariateNormalData(500, correlation);
+                }
+                
+                fullSampleStats = getStats(fullSampleData);
+                
+                const percentile = (p, data, accessor) => {
+                    const sorted = data.map(accessor).sort((a,b) => a - b);
+                    const index = (p / 100) * (sorted.length - 1);
+                    return sorted[Math.round(index)];
+                }
+
+                const xCutoffValue = percentile(eliteCutoffPercentile, fullSampleData, d => d.x);
+                const yCutoffValue = percentile(eliteCutoffPercentile, fullSampleData, d => d.y);
+
+                const eliteSampleData = fullSampleData.filter(p => p.x >= xCutoffValue && p.y >= yCutoffValue);
+                eliteSampleStats = getStats(eliteSampleData);
+                
+                if (chart) {
+                    chart.destroy();
+                }
+
+                chart = new Chart(ctx, {
+                    type: 'scatter',
+                    data: {
+                        datasets: [
+                            {
+                                label: fullSampleLabelInput.value,
+                                data: fullSampleData,
+                                backgroundColor: 'rgba(200, 200, 200, 0.5)',
+                            },
+                            {
+                                label: eliteSampleLabelInput.value,
+                                data: eliteSampleData,
+                                backgroundColor: 'rgba(26, 115, 232, 0.8)',
+                            }
+                        ]
+                    },
+                    options: {
+                        scales: {
+                            x: {
+                                title: {
+                                    display: true,
+                                    text: xAxisLabelInput.value
+                                },
+                                min: -4, max: 4
+                            },
+                            y: {
+                                title: {
+                                    display: true,
+                                    text: yAxisLabelInput.value
+                                },
+                                min: -4, max: 4
+                            }
+                        }
+                    }
+                });
+                
+                updateStatsUI();
+            }
+            
+            function updateStatsUI() {
+                 const fullStatsContainer = document.getElementById('full-sample-stats');
+                fullStatsContainer.innerHTML = `<h3>${fullSampleLabelInput.value}</h3>
+                    <p>Correlation: ${fullSampleStats.correlation.toFixed(3)}</p>
+                    <p>Mean (${xAxisLabelInput.value}): ${fullSampleStats.meanX.toFixed(3)}</p>
+                    <p>Mean (${yAxisLabelInput.value}): ${fullSampleStats.meanY.toFixed(3)}</p>
+                    <p>Std Dev (${xAxisLabelInput.value}): ${fullSampleStats.stdDevX.toFixed(3)}</p>
+                    <p>Std Dev (${yAxisLabelInput.value}): ${fullSampleStats.stdDevY.toFixed(3)}</p>
+                    <p>Min (${xAxisLabelInput.value}): ${fullSampleStats.minX.toFixed(3)}</p>
+                    <p>Max (${xAxisLabelInput.value}): ${fullSampleStats.maxX.toFixed(3)}</p>
+                    <p>Min (${yAxisLabelInput.value}): ${fullSampleStats.minY.toFixed(3)}</p>
+                    <p>Max (${yAxisLabelInput.value}): ${fullSampleStats.maxY.toFixed(3)}</p>`;
+                
+                const eliteStatsContainer = document.getElementById('elite-sample-stats');
+                if(isNaN(eliteSampleStats.correlation)){
+                     eliteStatsContainer.innerHTML = `<h3>${eliteSampleLabelInput.value}</h3><p>Not enough data to calculate stats.</p>`;
+                } else {
+                    eliteStatsContainer.innerHTML = `<h3>${eliteSampleLabelInput.value}</h3>
+                        <p>Correlation: ${eliteSampleStats.correlation.toFixed(3)}</p>
+                        <p>Mean (${xAxisLabelInput.value}): ${eliteSampleStats.meanX.toFixed(3)}</p>
+                        <p>Mean (${yAxisLabelInput.value}): ${eliteSampleStats.meanY.toFixed(3)}</p>
+                        <p>Std Dev (${xAxisLabelInput.value}): ${eliteSampleStats.stdDevX.toFixed(3)}</p>
+                        <p>Std Dev (${yAxisLabelInput.value}): ${eliteSampleStats.stdDevY.toFixed(3)}</p>
+                        <p>Min (${xAxisLabelInput.value}): ${eliteSampleStats.minX.toFixed(3)}</p>
+                        <p>Max (${xAxisLabelInput.value}): ${eliteSampleStats.maxX.toFixed(3)}</p>
+                        <p>Min (${yAxisLabelInput.value}): ${eliteSampleStats.minY.toFixed(3)}</p>
+                        <p>Max (${yAxisLabelInput.value}): ${eliteSampleStats.maxY.toFixed(3)}</p>`;
+                }
+            }
+
+            regenerateBtn.addEventListener('click', () => {
+                fullSampleData = null;
+                update();
+            });
+
+            correlationSlider.addEventListener('input', () => {
+                fullSampleData = null;
+                update();
+            });
+            eliteCutoffSlider.addEventListener('input', update);
+            xAxisLabelInput.addEventListener('input', update);
+            yAxisLabelInput.addEventListener('input', update);
+            fullSampleLabelInput.addEventListener('input', update);
+            eliteSampleLabelInput.addEventListener('input', update);
+            
+            update();
+        });
+    </script>
 </body>
 </html>
